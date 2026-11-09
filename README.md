@@ -1,6 +1,6 @@
 # WorkBuddy 自动化工具箱（青龙面板版） ⚡
 
-> 把 WorkBuddy 的「每日签到」和「宠物自动探险领积分」两个高频手动操作完全自动化，纯 Python 跑在[青龙面板](https://github.com/whyour/qinglong)上定时执行。
+> 把 WorkBuddy 的「每日签到」「宠物自动探险领积分」「额度用量追踪」三件事完全自动化，纯 Python 跑在[青龙面板](https://github.com/whyour/qinglong)上定时执行。内置漏签兜底与额度预警，签到不再靠运气。
 
 [![GitHub](https://img.shields.io/badge/GitHub-xmgzxmgz%2Fworkbuddy--checkin--qinglong-blue?logo=github)](https://github.com/xmgzxmgz/workbuddy-checkin-qinglong)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -18,6 +18,7 @@
 - [🔧 安装](#-安装)
 - [🚀 快速开始](#-快速开始)
 - [📊 状态面板](#-状态面板)
+- [💰 额度快照与守卫](#-额度快照与守卫)
 - [🔀 工作流](#-工作流)
 - [🏗️ 架构](#-架构)
 - [🔐 获取 Token](#-获取-token)
@@ -32,15 +33,18 @@
 | --- | --- | --- |
 | `workbuddy_checkin.py` | 每日自动签到，领取积分，输出完整签到状态面板 | ✅ 稳定 |
 | `workbuddy_buddy_travel.py` | 宠物自动探险（派出）+ 归来自动领积分 | ✅ 稳定 |
+| `workbuddy_quota.py` | 额度每日快照：剩余 / 已用 / 日耗 / 预计可用天数，落历史并推送 | 🆕 新增 |
+| `workbuddy_daily_guard.py` | 签到兜底校验（漏签自动补）+ 盲盒自动开 | 🆕 新增 |
 | `get_token.py` | 自动定位登录态文件、提取 Token、校验有效性 | 🆕 5.8.3+ 适配 |
+| `notify_safe.py` | 推送兜底：Bark 直推带超时重试，失败回落青龙官方 notify | ✅ 稳定 |
 
-三个脚本共用同一套设计原则：
+六个脚本共用同一套设计原则：
 
 - **零重依赖**：仅需 `requests`（青龙一般已自带），缺失时自动回退标准库 `urllib`
-- **Token 不写死**：全部从环境变量读取，支持多账号一行配置
-- **幂等安全**：高频运行无副作用；已签到 / 宠物空闲时调用领取会被优雅跳过
+- **Token 不写死**：全部从环境变量或外部 `token.json` 读取，仓库里不含任何凭证
+- **幂等安全**：高频运行无副作用；已签到 / 宠物空闲 / 当天已有快照时都会优雅跳过或覆盖
 - **失败自愈**：网络抖动与 5xx 自动退避重试，4xx 直接报出原因不空转
-- **青龙友好**：输出直接被面板捕获并推送通知（Server 酱 / 钉钉 / 企业微信 / Telegram）
+- **青龙友好**：输出直接被面板捕获并推送通知（Server 酱 / 钉钉 / 企业微信 / Telegram / Bark）
 
 > ⚠️ 本工具仅向官方接口 `copilot.tencent.com` 发送**你自己的** Bearer Token，不会上传到任何第三方。**Token 属于敏感凭证，请勿提交到公开仓库、也不要在公开场合泄露。** 登录态通常约 90 天有效，且可能被服务端提前吊销，过期后需重新获取并更新环境变量。
 
@@ -51,6 +55,9 @@
 | 每日签到 | ✅ 自动 | ❌ 易忘 | ✅ |
 | 宠物探险 + 领积分 | ✅ 全自动 | ❌ 需手动领 | ⚠️ 少见 |
 | 签到状态面板（连续天数 / 奖励进度 / 打卡日历） | ✅ | ⚠️ 要点开客户端看 | ❌ |
+| 漏签兜底（主任务没跑也能补上） | ✅ `workbuddy_daily_guard.py` | ❌ | ❌ |
+| 额度用量追踪（日耗 / 还能用几天） | ✅ `workbuddy_quota.py` | ❌ 只能自己估 | ❌ |
+| 盲盒自动开（能量够了自动抽） | ✅ | ❌ 常常忘了攒 | ❌ |
 | Token 提取助手（含新版加密格式诊断） | ✅ `get_token.py` | ❌ | ❌ |
 | 多账号一行配置 | ✅ | ❌ | ⚠️ 各异 |
 | 幂等可高频跑 | ✅ | — | ⚠️ |
@@ -98,17 +105,22 @@ python3 get_token.py --check            # 校验 WB_ACCESS_TOKEN 是否可用
 python3 workbuddy_checkin.py --status   # 只看签到状态，不签到
 ```
 
-确认无误后再建定时任务。青龙里给两个脚本分别建任务，命令如：
+确认无误后再建定时任务。青龙里按需建任务，推荐组合：
 
-```bash
-task workbuddy_checkin.py
-task workbuddy_buddy_travel.py
-```
+| 任务命令 | 建议 cron | 作用 |
+| --- | --- | --- |
+| `task workbuddy_checkin.py` | `0 8 * * *` | 主签到 |
+| `task workbuddy_daily_guard.py` | `20 8 * * *` | 二十分钟后二次校验，漏签自动补；顺手开盲盒 |
+| `task workbuddy_buddy_travel.py` | `5 0,8 * * *` | 每天两次：凌晨派出、早上领取（每账号每日上限 1 次） |
+| `task workbuddy_quota.py` | `20 22 * * *` | 睡前拉一次额度，推送日耗与预计可用天数 |
+
+`workbuddy_checkin.py` 内置 0~7 分钟随机延迟，所以兜底任务排在 20 分钟后，两者不会打架。守卫脚本平时静默，只有补签、抽到盲盒或账号异常时才推送。
 
 本地调试（不依赖青龙）：
 ```bash
 WB_ACCESS_TOKEN=xxxx python3 workbuddy_checkin.py
 WB_ACCESS_TOKENS=xxxx python3 workbuddy_buddy_travel.py
+WB_TOKEN_JSON=/path/to/token.json python3 workbuddy_quota.py
 ```
 
 ## 📊 状态面板
@@ -142,6 +154,44 @@ WB_ACCESS_TOKENS=xxxx python3 workbuddy_buddy_travel.py
 - `action_button` 是**对象**（`{show, text, action}`）而 `claim_button_text` 是字符串，字段类型不一致曾导致整个面板抛异常，现已统一取 `text`
 - `start_time` / `end_time` 可能是时间戳也可能是 `2026-09-30 00:00:00` 字符串，两种都兼容
 
+## 💰 额度快照与守卫
+
+### 额度快照 `workbuddy_quota.py`
+
+每天拉一次各账号的可用额度，落一条历史到 `data/workbuddy_quota_history.jsonl`，并与前一天的快照对比，算出**日消耗**和**预计可用天数**：
+
+```
+========== WorkBuddy 额度快照 2026-11-09 ==========
+  ✅ 账号A        剩余   4466 /   5428  已用  18%  日耗 78  ≈57天
+  ✅ 账号B        剩余   5646 /   5743  已用   2%  日耗 12  ≈470天
+----------------------------------------------------
+合计 剩余 18750 / 20094  可用率 93%  今日共消耗 90
+📣 推送已提交: WorkBuddy 额度 总计 18750（可用率 93%）  日耗 90
+```
+
+几点说明：
+
+- 三个额度接口里只有 `get-user-resource-free-packages` 有数据，`paid-packages` 与 `get-user-resource-summary` 目前返回空包，脚本固定用 free 口径，避免数字每天跳变
+- 当天重复运行会**覆盖**当天那条，不会重复堆积
+- 历史文件只留在本地，`.gitignore` 已排除 `data/`，不会把账号名提交上来
+
+### 签到守卫 `workbuddy_daily_guard.py`
+
+主签到任务可能因为各种原因静默失败（容器重启、Token 被吊销、命令根本没跑起来——这些都不会报错）。守卫在主签到 20 分钟后做一次独立校验：
+
+```
+========== WorkBuddy 守卫 2026-11-09 08:20 ==========
+  ✅ 账号A        今日已签  连签 34 天  总积分 3400
+  🔧 账号B        今日未签，已补签 +100 积分
+       └ 能量 12，盲盒每个 10，开 1 个盲盒 -> +30 积分
+========== 完成 ==========
+```
+
+- 未签就自己补一次，不依赖主任务的退出码
+- 补签接口返回 `10001 今天已签到` 时识别为「已签」，不会误报失败
+- 顺带检查宠物能量，够一次盲盒就自动抽（能量只能用在盲盒上，攒着没有额外收益）
+- 全程无事时不推送，避免每天多一条噪音
+
 ## 🔀 工作流
 
 **每日签到**
@@ -172,10 +222,17 @@ stateDiagram-v2
 flowchart LR
   S1[workbuddy_checkin.py] --> API[copilot.tencent.com 官方接口]
   S2[workbuddy_buddy_travel.py] --> API
+  S3[workbuddy_daily_guard.py] --> API
+  S4[workbuddy_quota.py] --> API
   T[get_token.py] -.读取本地登录态/给出抓取指引.-> ENV[(环境变量 Token)]
-  API --> Q[青龙面板 · 捕获 stdout 推送通知]
   ENV --> S1
   ENV --> S2
+  TJ[(token.json · WB_TOKEN_JSON)] --> S3
+  TJ --> S4
+  API --> Q[青龙面板 · 捕获 stdout 推送通知]
+  S3 --> N[notify_safe.py]
+  S4 --> N
+  N --> BARK[Bark · 或回落青龙官方 notify]
 ```
 
 ## 🔐 获取 Token
@@ -257,6 +314,9 @@ python3 workbuddy_checkin.py --status   # 再看状态
 | `WB_RETRY` | 否 | 默认 `2`；网络异常 / 5xx 的重试次数（共最多 3 次尝试） |
 | `WB_PROXY` | 否 | 默认直连；如需代理填 `http://127.0.0.1:7897` 或 `socks5://127.0.0.1:7897` |
 | `WB_AUTH_DIR` | 否 | `get_token.py` 用：自定义登录态目录 |
+| `WB_TOKEN_JSON` | 否 | `workbuddy_quota.py` / `workbuddy_daily_guard.py` 用：读取 `workbuddy.accounts` 的 token.json 路径；不填时回退到 ZaiZaiCat-Checkin 的默认路径 |
+| `BARK_PUSH` | 否 | Bark 推送地址（如 `https://api.day.app/你的KEY`）；不填则回落青龙官方 notify |
+| `BARK_GROUP` | 否 | Bark 分组名，默认「青龙」 |
 | `QINGLONG_NOTIFY` | 否 | 默认 `1`；设为 `0` 关闭青龙通知标记 |
 
 ## 🗺️ 路线图
@@ -267,6 +327,9 @@ python3 workbuddy_checkin.py --status   # 再看状态
 - [x] 失败自愈重试
 - [x] Token 提取助手（适配 5.8.3+ 加密格式，含有效性校验）
 - [x] Token 形态本地预检（区分「复制错了」与「服务端吊销」）
+- [x] 额度每日快照 + 日耗 / 可用天数预警
+- [x] 漏签兜底校验（主任务失败也能补上）
+- [x] 盲盒能量达阈值自动开
 - [ ] 连续奖励节点命中时的单独告警
 - [ ] Web 配置面板（可视化填 Token）
 
@@ -354,7 +417,7 @@ python3 get_token.py --check
 
 ## 📄 许可
 
-[MIT](LICENSE) © 贵志
+[MIT](LICENSE) © xmgzxmgz
 
 ---
 

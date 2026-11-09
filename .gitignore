@@ -15,3 +15,8 @@ env/
 .token
 .env
 *.secret
+token.json
+
+# 运行时数据（额度历史里含账号名与额度，属个人数据）
+data/
+*.jsonl

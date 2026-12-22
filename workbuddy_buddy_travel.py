@@ -14,15 +14,18 @@ WorkBuddy 宠物(Buddy)自动探险(派出)与积分自动领取（青龙面板�
        - daily_limit_reached == true -> 今日已达派出上限，跳过
     2) 幂等安全：高频运行无副作用；idle 时调用 claim 返回 400 已处理，不会报错
 
-特性（与 workbuddy_checkin.py 保持一致）：
-  - Token 全部从环境变量读取，不写死在脚本里
+特性：
+  - Token 优先从 ZaiZaiCat-Checkin 的 token.json 读（与 workbuddy_quota.py / daily_guard.py 同源）。
+    ZaiZaiCat 的 WorkBuddy 主签到在 token 过期时会自动 refresh 并写回该文件，所以这里能自动
+    拿到新 token；token.json 不存在时才回退到环境变量 WB_ACCESS_TOKEN(S)（兼容手动配置）
   - 支持多账号：WB_ACCESS_TOKENS 用 "," 分隔
   - 输出兼容青龙面板（直接 print 即可被捕获并通知）
   - 接口失败不影响其它账号
 
 环境变量：
-  WB_ACCESS_TOKEN    单个账号 Bearer Token（必填其一）
-  WB_ACCESS_TOKENS   多账号 Token，逗号分隔；支持 "uid:token" 或纯 "token"（必填其一）
+  WB_TOKEN_JSON      可选，token.json 路径；默认 /ql/data/scripts/ZaiZaiCat-Checkin/config/token.json
+  WB_ACCESS_TOKEN    单个账号 Bearer Token（token.json 不可用时的回退）
+  WB_ACCESS_TOKENS   多账号 Token，逗号分隔；支持 "uid:token" 或纯 "token"（回退）
   WB_USER_ID         可选，X-User-Id；不填则尝试从 JWT 解析 sub
   WB_TRAVEL_LOCATION 可选，派出地点。填数字 id(如 1) 或 code(如 coffee)；不填则取配置里第一个地点
   WB_TRAVEL_AUTO_DEPART  可选，默认 1；设为 0 则【只领取、不自动派出】
@@ -58,6 +61,11 @@ LOCATION_ARG = os.environ.get("WB_TRAVEL_LOCATION", "").strip()
 # 代理：默认直连（避免系统 SOCKS 代理导致的 "Missing dependencies for SOCKS support" 崩溃）。
 # 如需走代理，设置 WB_PROXY，例如 http://127.0.0.1:7897 或 socks5://127.0.0.1:7897
 PROXY = os.environ.get("WB_PROXY", "").strip()
+
+# 与 workbuddy_quota.py / workbuddy_daily_guard.py 同一个 token.json：
+# ZaiZaiCat-Checkin 的 WorkBuddy 主签到 refresh 后会写回这里
+TOKEN_JSON = (os.environ.get("WB_TOKEN_JSON")
+              or "/ql/data/scripts/ZaiZaiCat-Checkin/config/token.json")
 PROXIES = {"http": PROXY, "https": PROXY} if PROXY else {"http": None, "https": None}
 
 
@@ -87,10 +95,30 @@ def token_problem(t):
     return ""
 
 
+def load_accounts_from_token_json():
+    """从 token.json 的 workbuddy.accounts 读 (uid, access_token)。读不到返回 []。"""
+    try:
+        cfg = json.load(open(TOKEN_JSON, encoding="utf-8"))
+    except Exception:
+        return []
+    out = []
+    for a in ((cfg.get("workbuddy") or {}).get("accounts") or []):
+        tok = (a.get("access_token") or "").strip()
+        if tok:
+            out.append(((a.get("uid") or "").strip(), tok))
+    return out
+
+
 def get_accounts():
-    tokens_raw = os.environ.get("WB_ACCESS_TOKENS", "").strip()
-    single = os.environ.get("WB_ACCESS_TOKEN", "").strip()
     tokens = []
+    if os.environ.get("WB_TOKEN_JSON") or os.path.exists(TOKEN_JSON):
+        tokens = load_accounts_from_token_json()
+        if tokens:
+            log("📄 账号来源: token.json（%s，%d 个）" % (TOKEN_JSON, len(tokens)))
+    if not tokens:
+        log("📄 账号来源: 环境变量 WB_ACCESS_TOKEN(S)")
+    tokens_raw = "" if tokens else os.environ.get("WB_ACCESS_TOKENS", "").strip()
+    single = "" if tokens else os.environ.get("WB_ACCESS_TOKEN", "").strip()
     if tokens_raw:
         for item in tokens_raw.split(","):
             item = item.strip()
@@ -104,7 +132,7 @@ def get_accounts():
     if single:
         tokens.append(("", single.strip()))
     if not tokens:
-        log("❌ 未检测到 Token：请设置环境变量 WB_ACCESS_TOKEN 或 WB_ACCESS_TOKENS")
+        log("❌ 未检测到 Token：请设置环境变量 WB_ACCESS_TOKEN 或 WB_ACCESS_TOKENS，或提供 token.json")
         return []
     fixed = []
     for uid, tok in tokens:

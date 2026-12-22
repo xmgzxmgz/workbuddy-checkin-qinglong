@@ -314,7 +314,7 @@ python3 workbuddy_checkin.py --status   # 再看状态
 | `WB_RETRY` | 否 | 默认 `2`；网络异常 / 5xx 的重试次数（共最多 3 次尝试） |
 | `WB_PROXY` | 否 | 默认直连；如需代理填 `http://127.0.0.1:7897` 或 `socks5://127.0.0.1:7897` |
 | `WB_AUTH_DIR` | 否 | `get_token.py` 用：自定义登录态目录 |
-| `WB_TOKEN_JSON` | 否 | `workbuddy_quota.py` / `workbuddy_daily_guard.py` 用：读取 `workbuddy.accounts` 的 token.json 路径；不填时回退到 ZaiZaiCat-Checkin 的默认路径 |
+| `WB_TOKEN_JSON` | 否 | `workbuddy_quota.py` / `workbuddy_daily_guard.py` / `workbuddy_buddy_travel.py` 用：读取 `workbuddy.accounts` 的 token.json 路径；不填时回退到 ZaiZaiCat-Checkin 的默认路径。`workbuddy_buddy_travel.py` 优先读它（token.json 里的 token 由 ZaiZaiCat 主签到自动 refresh 写回），读不到才回退 `WB_ACCESS_TOKEN(S)` |
 | `BARK_PUSH` | 否 | Bark 推送地址（如 `https://api.day.app/你的KEY`）；不填则回落青龙官方 notify |
 | `BARK_GROUP` | 否 | Bark 分组名，默认「青龙」 |
 | `QINGLONG_NOTIFY` | 否 | 默认 `1`；设为 `0` 关闭青龙通知标记 |

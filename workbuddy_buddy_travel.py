@@ -16,8 +16,8 @@ WorkBuddy 宠物(Buddy)自动探险(派出)与积分自动领取（青龙面板�
 
 特性：
   - Token 优先从 ZaiZaiCat-Checkin 的 token.json 读（与 workbuddy_quota.py / daily_guard.py 同源）。
-    ZaiZaiCat 的 WorkBuddy 主签到在 token 过期时会自动 refresh 并写回该文件，所以这里能自动
-    拿到新 token；token.json 不存在时才回退到环境变量 WB_ACCESS_TOKEN(S)（兼容手动配置）
+    [刷新隔离 2026-12-30] 青龙不再自动 refresh（避免与官方客户端互踢 RT），token.json 由账户中枢
+    导入更新；token.json 不存在时才回退到环境变量 WB_ACCESS_TOKEN(S)（兼容手动配置）
   - 支持多账号：WB_ACCESS_TOKENS 用 "," 分隔
   - 输出兼容青龙面板（直接 print 即可被捕获并通知）
   - 接口失败不影响其它账号
@@ -63,7 +63,7 @@ LOCATION_ARG = os.environ.get("WB_TRAVEL_LOCATION", "").strip()
 PROXY = os.environ.get("WB_PROXY", "").strip()
 
 # 与 workbuddy_quota.py / workbuddy_daily_guard.py 同一个 token.json：
-# ZaiZaiCat-Checkin 的 WorkBuddy 主签到 refresh 后会写回这里
+# [刷新隔离] 由账户中枢导入更新（青龙不 refresh）
 TOKEN_JSON = (os.environ.get("WB_TOKEN_JSON")
               or "/ql/data/scripts/ZaiZaiCat-Checkin/config/token.json")
 PROXIES = {"http": PROXY, "https": PROXY} if PROXY else {"http": None, "https": None}

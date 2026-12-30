@@ -314,10 +314,27 @@ python3 workbuddy_checkin.py --status   # 再看状态
 | `WB_RETRY` | 否 | 默认 `2`；网络异常 / 5xx 的重试次数（共最多 3 次尝试） |
 | `WB_PROXY` | 否 | 默认直连；如需代理填 `http://127.0.0.1:7897` 或 `socks5://127.0.0.1:7897` |
 | `WB_AUTH_DIR` | 否 | `get_token.py` 用：自定义登录态目录 |
-| `WB_TOKEN_JSON` | 否 | `workbuddy_quota.py` / `workbuddy_daily_guard.py` / `workbuddy_buddy_travel.py` 用：读取 `workbuddy.accounts` 的 token.json 路径；不填时回退到 ZaiZaiCat-Checkin 的默认路径。`workbuddy_buddy_travel.py` 优先读它（token.json 里的 token 由 ZaiZaiCat 主签到自动 refresh 写回），读不到才回退 `WB_ACCESS_TOKEN(S)` |
+| `WB_TOKEN_JSON` | 否 | `workbuddy_quota.py` / `workbuddy_daily_guard.py` / `workbuddy_buddy_travel.py` 用：读取 `workbuddy.accounts` 的 token.json 路径；不填时回退到 ZaiZaiCat-Checkin 的默认路径。`workbuddy_buddy_travel.py` 优先读它（token.json 由账户中枢/手动导入更新；**青龙不做 refresh**，见〈刷新隔离模式〉），读不到才回退 `WB_ACCESS_TOKEN(S)` |
 | `BARK_PUSH` | 否 | Bark 推送地址（如 `https://api.day.app/你的KEY`）；不填则回落青龙官方 notify |
 | `BARK_GROUP` | 否 | Bark 分组名，默认「青龙」 |
 | `QINGLONG_NOTIFY` | 否 | 默认 `1`；设为 `0` 关闭青龙通知标记 |
+
+## 🔄 刷新隔离模式（防多刷新源互踢）
+
+**为什么默认不 refresh**：官方客户端 5.13.x 起，同一账号的 `refreshToken` 是**一次性轮换**的
+——任一处拿它换新 token，其余持有旧 RT 的地方立刻失效（服务端 12153 吊销，客户端掉登录）。
+如果青龙面板（ZaiZaiCat 主签到）与官方客户端同时刷新同一个号，就会**互相踢**。
+
+**本仓库的定位**：青龙侧只做签到/探险，「只读 token、不刷新」。token 更新统一从
+**账户中枢（Account Hub）** 导入（或 `get_token.py --check` 复验后手动替换）：
+
+- `ZaiZaiCat-Checkin/script/workbuddy/api.py` 的 `refresh_access_token()` 已加隔离开关：
+  **默认直接返回失败**，不再拿 RT 去换；确需恢复旧行为才设环境变量 `WB_ALLOW_REFRESH=1`
+- token 过期（401）时脚本会明确提示「刷新隔离已启用 / 请从账户中枢同步新 token」，
+  不会静默失败
+
+> 若某账号只在青龙用、客户端不登录，可临时给该任务加 `WB_ALLOW_REFRESH=1` 恢复自动续期；
+> 只要客户端也在用这个号，**不要**开。
 
 ## 🗺️ 路线图
 
@@ -388,7 +405,7 @@ python3 get_token.py --check
 <details>
 <summary><b>Q：能自动续期 Token 吗？</b></summary>
 
-不能。续期需要 `refreshToken` 走官方刷新流程，而新版客户端的 `refreshToken` 同样在加密字段里，且刷新行为与服务端会话状态绑定。硬做容易触发风控甚至踢掉客户端登录，得不偿失。建议按 90 天节奏手动更新一次，或让 `--check` 在定时任务里提前发现失效。
+不能，也不建议：续期需要 `refreshToken` 走官方刷新流程，而新版客户端的 `refreshToken` 同样在加密字段里，且 5.13.x 起 RT 一次性轮换——青龙一刷新，客户端就被踢掉。本仓库已改为「刷新隔离」：青龙不 refresh，token 从账户中枢导入更新（详见〈刷新隔离模式〉）。
 </details>
 
 <details>
